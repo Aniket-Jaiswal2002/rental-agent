@@ -13,9 +13,11 @@ Examples marked "needs_label" / "needs_profile" (see build_test_from_cases.py) a
 Definitions (all reported overall and per `style`; a missing style is grouped as "unspecified"):
 - valid output: the text parses as JSON, is an object with exactly the keys `changes` and `change_kinds` (both
   objects), and app.profile.plan_update(profile, changes, kinds) returns no errors. Validation is the app's own code.
-- exact match: parsed changes == label changes AND parsed change_kinds == label change_kinds. Values are compared by
-  type (True != 1); `areas` and `bhk` are compared as sets (order and repeats ignored), every other list in order;
-  whole numbers compare equal whether written 30000 or 30000.0. Field F1 uses the same value comparison.
+- exact match: parsed changes == label changes AND parsed change_kinds == label change_kinds. Compared by meaning:
+  `move_in_date` by what app.dates.resolve_date makes of it (same "today" as chain_profiles.py), or the lower-cased
+  text if neither resolves; `commute_destination` and each area ignoring case and spacing; `areas` and `bhk` as sets.
+  Everything else exact: by type (True != 1), whole numbers equal whether written 30000 or 30000.0.
+  Field F1 uses the same value comparison.
 - field F1: micro-averaged over (field, value) pairs in `changes`; unparseable outputs predict nothing.
   None when an example set has no pairs at all.
 - kind accuracy: among (field, value) pairs predicted correctly, the share whose change_kind also matches.
@@ -30,13 +32,17 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Optional
 
+os.environ.setdefault("TODAY_OVERRIDE", "2026-11-02")  # the same "today" as chain_profiles.py and the eval cases
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app.config import today  # noqa: E402
+from app.dates import resolve_date  # noqa: E402
 from app.profile import RenterProfile, plan_update  # noqa: E402
 
 KEYS = {"changes", "change_kinds"}
@@ -60,10 +66,29 @@ def canon(v: Any) -> str:
 SET_FIELDS = {"areas", "bhk"}  # their order carries no meaning: compared as sets
 
 
+def _place(s: str) -> str:
+    """A place name compared by meaning: case-insensitive, whitespace collapsed."""
+    return " ".join(s.lower().split())
+
+
+def _date(s: str) -> str:
+    """A move-in date compared by meaning: what the app resolves it to ("1st December" == "2026-12-01"),
+    or the lower-cased text when the app can't resolve it."""
+    resolved = resolve_date(s, today())
+    return resolved.isoformat() if resolved else "unresolved:" + _place(s)
+
+
 def canon_value(field: str, v: Any) -> str:
-    """Canonical text of one field's value; areas and bhk are order-insensitive, everything else exact."""
+    """Canonical text of one field's value. Compared by meaning: move_in_date (resolved by the app's own
+    resolve_date), commute_destination and each area (case and spacing ignored); areas and bhk as sets.
+    Everything else exact."""
+    if field == "move_in_date" and isinstance(v, str):
+        return canon(_date(v))
+    if field == "commute_destination" and isinstance(v, str):
+        return canon(_place(v))
     if field in SET_FIELDS and isinstance(v, list):
-        return canon(sorted({canon(x) for x in v}))
+        items = [_place(x) if field == "areas" and isinstance(x, str) else x for x in v]
+        return canon(sorted({canon(x) for x in items}))
     return canon(v)
 
 

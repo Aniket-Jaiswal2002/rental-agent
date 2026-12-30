@@ -42,6 +42,33 @@ def test_areas_and_bhk_compare_as_sets():
     assert not score_example(ex(label), out({"changes": {"bhk": [2]}, "change_kinds": {"bhk": "new"}}))["exact"]
 
 
+def one(field, value, kind="new"):
+    return {"changes": {field: value}, "change_kinds": {field: kind}}
+
+
+@pytest.mark.parametrize("field,label,pred,match", [
+    ("move_in_date", "1st December", "2026-12-01", True),         # both resolve to 2026-12-01
+    ("move_in_date", "within a week", "2026-11-09", True),        # relative date, against the pinned today
+    ("move_in_date", "1st December", "2nd December", False),
+    ("move_in_date", "whenever it suits", "Whenever  it suits", True),  # neither resolves: lower-cased text
+    ("move_in_date", "whenever it suits", "1st December", False),
+    ("commute_destination", "Cyber City", "cyber  city", True),
+    ("commute_destination", "Cyber City", "Golf Course Road", False),
+    ("areas", ["Sector 56"], ["sector  56"], True),
+    ("areas", ["Sector 56"], ["Sector 65"], False),
+    ("areas", ["Sector 56", "Sector 57"], ["sector 57", "SECTOR 56"], True),
+])
+def test_dates_and_places_compare_by_meaning(field, label, pred, match):
+    r = score_example(ex(one(field, label)), out(one(field, pred)))
+    assert r["exact"] is match and (r["pred_pairs"] == r["label_pairs"]) is match
+
+
+def test_other_fields_stay_exact():
+    label = {"changes": {"furnishing": "semi-furnished"}, "change_kinds": {"furnishing": "new"}}
+    pred = {"changes": {"furnishing": "Semi-furnished"}, "change_kinds": {"furnishing": "new"}}
+    assert not score_example(ex(label), out(pred))["exact"]
+
+
 def test_wrong_kind_is_valid_but_not_exact():
     profile = {"budget_max": 25000}
     label = {"changes": {"budget_max": 30000}, "change_kinds": {"budget_max": "correction"}}
